@@ -42,7 +42,7 @@ jobs:
                   applicationId "com.example.fakecall"
                   minSdk 26
                   targetSdk 33
-                  versionCode 2
+                  versionCode 3
                   versionName "1.0"
               }
               compileOptions {
@@ -133,6 +133,7 @@ jobs:
 
               private boolean watching = false;
               private long armedAt = 0;
+              private long screenOnAt = -10000;
               private int oldVolume = -1;
 
               // Backup तरीका: कुछ phone सीधे volume बदलते हैं, उसे पकड़ना
@@ -168,8 +169,21 @@ jobs:
               private final BroadcastReceiver screen = new BroadcastReceiver() {
                   @Override
                   public void onReceive(Context c, Intent i) {
-                      if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) arm();
-                      else disarm();
+                      if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                          // power 2 बार: screen जली और 2 second के अन्दर फिर बन्द
+                          boolean twice = SystemClock.elapsedRealtime() - screenOnAt < 2000;
+                          screenOnAt = -10000;
+                          if (twice && state == IDLE && p.getBoolean("enabled", false)
+                                  && p.getBoolean("power", true)) {
+                              note("key", "power button");
+                              trigger();
+                          } else {
+                              arm();
+                          }
+                      } else {
+                          screenOnAt = SystemClock.elapsedRealtime();
+                          disarm();
+                      }
                   }
               };
 
@@ -546,7 +560,7 @@ jobs:
               private SharedPreferences p;
               private EditText name, number, delay;
               private Spinner key;
-              private CheckBox vibrate;
+              private CheckBox vibrate, power;
               private TextView tone, status;
 
               @Override
@@ -580,6 +594,11 @@ jobs:
                           new String[]{"दोनों (Up या Down)", "सिर्फ Volume Up", "सिर्फ Volume Down"}));
                   key.setSelection(p.getInt("key", 0));
                   box.addView(key);
+
+                  power = new CheckBox(this);
+                  power.setText("Power button 2 बार दबाने पर भी call आए");
+                  power.setChecked(p.getBoolean("power", true));
+                  box.addView(power);
 
                   vibrate = new CheckBox(this);
                   vibrate.setText("Vibration");
@@ -645,6 +664,7 @@ jobs:
                           .putInt("delay", d)
                           .putInt("key", key.getSelectedItemPosition())
                           .putBoolean("vibrate", vibrate.isChecked())
+                          .putBoolean("power", power.isChecked())
                           .apply();
               }
 
@@ -702,4 +722,3 @@ jobs:
         with:
           name: FakeCall-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-
