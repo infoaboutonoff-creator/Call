@@ -42,7 +42,7 @@ jobs:
                   applicationId "com.example.fakecall"
                   minSdk 26
                   targetSdk 33
-                  versionCode 1
+                  versionCode 2
                   versionName "1.0"
               }
               compileOptions {
@@ -131,6 +131,37 @@ jobs:
               private Vibrator vibrator;
               private PowerManager.WakeLock wake;
 
+              private boolean watching = false;
+              private long armedAt = 0;
+              private int oldVolume = -1;
+
+              // Backup तरीका: कुछ phone सीधे volume बदलते हैं, उसे पकड़ना
+              private final BroadcastReceiver volume = new BroadcastReceiver() {
+                  @Override
+                  public void onReceive(Context c, Intent i) {
+                      if (SystemClock.elapsedRealtime() - armedAt < 1500) return;
+                      int now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
+                      int before = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
+                      if (now < 0 || before < 0 || now == before) return;
+                      pressed(now > before ? 1 : -1, "तरीका 2");
+                  }
+              };
+
+              private void pressed(int dir, String how) {
+                  int which = p.getInt("key", 0); // 0 दोनों, 1 up, 2 down
+                  if (dir == 0 || state != IDLE) return;
+                  if (which == 0 || (which == 1 && dir > 0) || (which == 2 && dir < 0)) {
+                      note("key", how);
+                      h.post(this::trigger);
+                  }
+              }
+
+              private void note(String k, String extra) {
+                  String t = new java.text.SimpleDateFormat("dd/MM HH:mm:ss",
+                          java.util.Locale.US).format(new java.util.Date());
+                  p.edit().putString("log_" + k, t + " " + extra).apply();
+              }
+
               private final Runnable ringTask = this::ring;
               private final Runnable missedTask = this::endCall;
 
@@ -192,7 +223,10 @@ jobs:
               private void arm() {
                   if (state != IDLE || session != null || !p.getBoolean("enabled", false)) return;
                   AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                  if (am.isMusicActive()) return; // गाना चल रहा हो तो volume normal रहे
+                          if (am.isMusicActive()) { // गाना चल रहा हो तो volume normal रहे
+                      note("arm", "रुका: कोई audio चल रहा था");
+                      return;
+                  }
 
                   session = new MediaSession(this, "FakeCall");
                   session.setPlaybackState(new PlaybackState.Builder()
@@ -201,18 +235,35 @@ jobs:
                           VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                       @Override
                       public void onAdjustVolume(int dir) {
-                          int which = p.getInt("key", 0); // 0 दोनों, 1 up, 2 down
-                          if (dir == 0) return;
-                          if (which == 0 || (which == 1 && dir > 0) || (which == 2 && dir < 0)) {
-                              h.post(CallService.this::trigger);
-                          }
+                          pressed(dir, "तरीका 1");
                       }
                   });
                   session.setActive(true);
                   playSilence();
+
+                  // बीच का volume रखें ताकि Up और Down दोनों से बदलाव हो
+                  int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                  oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                  try { am.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2, 0); }
+                  catch (Exception ignored) { }
+                  armedAt = SystemClock.elapsedRealtime();
+                  registerReceiver(volume, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
+                  watching = true;
+                  note("arm", "तैयार");
               }
 
               private void disarm() {
+                  if (watching) {
+                      unregisterReceiver(volume);
+                      watching = false;
+                  }
+                  if (oldVolume >= 0) {
+                      try {
+                          ((AudioManager) getSystemService(AUDIO_SERVICE))
+                                  .setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0);
+                      } catch (Exception ignored) { }
+                      oldVolume = -1;
+                  }
                   if (session != null) {
                       session.setActive(false);
                       session.release();
@@ -227,6 +278,7 @@ jobs:
               private void playSilence() {
                   try {
                       short[] data = new short[8000];
+                      for (int n = 0; n < data.length; n += 2) data[n] = 1;
                       silent = new AudioTrack.Builder()
                               .setAudioAttributes(new AudioAttributes.Builder()
                                       .setUsage(AudioAttributes.USAGE_MEDIA).build())
@@ -495,7 +547,14 @@ jobs:
               private EditText name, number, delay;
               private Spinner key;
               private CheckBox vibrate;
-              private TextView tone;
+              private TextView tone, status;
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  status.setText("जाँच:\nScreen बन्द पर: " + p.getString("log_arm", "अभी तक नहीं")
+                          + "\nButton पकड़ा: " + p.getString("log_key", "अभी तक नहीं"));
+              }
               private LinearLayout box;
 
               @Override
@@ -554,6 +613,7 @@ jobs:
                       toast("Call आने वाली है");
                   });
 
+                  status = label("");
                   label("\nनीचे की सभी permission एक बार दें:");
                   button("1. ऊपर दिखने (overlay) की permission", v -> open(new Intent(
                           Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -642,3 +702,4 @@ jobs:
         with:
           name: FakeCall-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
