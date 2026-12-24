@@ -5,10 +5,15 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+env:
+  APP_NAME: "Fake Call"   # बाहर दिखने वाला ऐप का नाम यहाँ बदलें
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +25,8 @@ jobs:
 
       - name: Create project
         run: |
-          mkdir -p app/src/main/java/com/example/fakecall
+          J=app/src/main/java/com/example/fakecall
+          mkdir -p $J app/src/main/res/drawable-nodpi
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -40,10 +46,19 @@ jobs:
               compileSdk 34
               defaultConfig {
                   applicationId "com.example.fakecall"
-                  minSdk 26
+                  minSdk 27
                   targetSdk 33
-                  versionCode 3
-                  versionName "1.0"
+                  versionCode 10
+                  versionName "2.0"
+              }
+              signingConfigs {
+                  debug {
+                      storeFile file('debug.p12')
+                      storeType 'pkcs12'
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -65,9 +80,13 @@ jobs:
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+              <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
-              <application android:label="Fake Call"
-                  android:icon="@android:drawable/sym_action_call"
+              <application android:label="__APP_NAME__" android:icon="__APP_ICON__"
                   android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
@@ -75,12 +94,21 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
+                  <activity android:name=".EditActivity" android:exported="false"/>
                   <activity android:name=".CallActivity" android:exported="false"
+                      android:showWhenLocked="true" android:turnScreenOn="true"
                       android:launchMode="singleInstance" android:taskAffinity=""
-                      android:excludeFromRecents="true"
-                      android:showWhenLocked="true" android:turnScreenOn="true"/>
+                      android:excludeFromRecents="true"/>
+                  <activity android:name=".MessageActivity" android:exported="false"
+                      android:showWhenLocked="true" android:turnScreenOn="true"
+                      android:taskAffinity="" android:excludeFromRecents="true"/>
+                  <activity android:name=".CaptureActivity" android:exported="false"
+                      android:showWhenLocked="true" android:turnScreenOn="true"
+                      android:taskAffinity="" android:excludeFromRecents="true"
+                      android:screenOrientation="portrait"/>
                   <service android:name=".CallService" android:exported="false"
                       android:foregroundServiceType="mediaPlayback"/>
+                  <receiver android:name=".AlarmReceiver" android:exported="false"/>
                   <receiver android:name=".BootReceiver" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.BOOT_COMPLETED"/>
@@ -90,322 +118,45 @@ jobs:
           </manifest>
           EOF
 
-          J=app/src/main/java/com/example/fakecall
+          # अपना logo: repository में icon.png डालें
+          ICON="@android:drawable/sym_def_app_icon"
+          if [ -f icon.png ]; then
+            cp icon.png app/src/main/res/drawable-nodpi/app_logo.png
+            ICON="@drawable/app_logo"
+          fi
+          sed -i "s|__APP_ICON__|$ICON|; s|__APP_NAME__|$APP_NAME|" app/src/main/AndroidManifest.xml
+
+          echo "MIIKJgIBAzCCCdAGCSqGSIb3DQEHAaCCCcEEggm9MIIJuTCCBcAGCSqGSIb3DQEHAaCCBbEEggWtMIIFqTCCBaUGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUMMCsEFO1fDm5xPCpYMkLtyWqLqdjcYyxsAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQx6CLUWhBJQyYdFf+g9t6MwSCBNBf3pDmr1R5kxBgnz4NbRlPzoXrXINbh8l9qJAi/AxlHAMI4SpliD+ZA7ZOyCOLkS5cpFACQnRk6V44pIxhSNtJ0dKmQaTnVnwm75f0UOUFdxDbGnl9q6TGbg2oBpJ60wb1C8kFlQpgFmF8mDugPCbtIn1SgMdLYOxBxI2ADmyeTea64Jop4OEwXtbAlC4Mx0JyXbGo+gVeRHuDBMjf16A2aWWPQql0m5kIxA4RsDp0k/NUO2PdL9/nTC6zuOV6wsxt4O0NuZpsTdcVS4SGh6qiO1iEr7gVvSqqgWdaREDWgJ8KmaWA1V/Sg4ESyQuBkeEyeT+TE7azlzp/syqxGgW6lIJCRB1715iJ5M5DagAnnEU0TliM7uv6KSOwwb/TgQD/tCbwbwu+7BZDOAYTzLXO+wOY+aNDubNd/16lvHe58Choa/60JI7E7NC6+wWC/y/huUnGGyIb5O1txrEtQO4kcXs1AzRppe+NPmSUHT96lw0WF+UkH+gVHECeKxUI2iNFO9+nYhnwjNrPPOwcCV2fjWZVi6f5E+upaHonbUyDP+Z3hSslNNI1G8PA7Bbs+OzsforT1tD7h4S33EMXwZZDdRHKlnd0UL+t4JMqCyGnU8yNGzBfyZErFDdwGxgpE8uQtVzFO9KYKMxOsVnuAz5VItW1Hcmc4Fe4xbBjrFWfZwzi5+Ateakf79ttHsJKKsFZ4ew5YEue70aJ3zLQeKRHDu3zzWflEZo2VnXLdTe9JEeTP9/e8l15OcMQdbSofceploaaaNy0XSXqf1PC1vJ0EIFmhphlmq7G+5PiBVBib77BbRetpGe9fRAjSsqPGjMJixC9FJOurHUy3rB+Wa9j9bGnyCTjNplCm1IR5qPBG4wMFjiEaKunsQAAs4uzbtIK7VguNS6amM9odsU1Loql0h0kbeOSOpw74PGZ65jaAy8DkpZNWulnHQIrIxgGgh4/7emYaKVPk4++hhfcVfPaDxhezoOD3pgaiR+yf8GNV4in2yueLhPnZAtjqUtMdRkoBFNdaKxi7juSDrvuHHu4LN9U3dHBbV+Qc/0ekUeA0Durqi8s7OMhWPCAoW6C+khKv/JUy13oK/+WJG/ydQA1LX4RoPGU8oHWOPXOF+K8hX4d6VRK2Y7az0lCnNudVVhQi5jyT0FrWWb+4kh165OSw1I8+Hng5e8AbGVws0yrI3IeGm9ORIbuxa3V4/4wKL2A0QIQsDi/hadOMAD86wtbSL1JBC5eYKlA4ZMB9pCZ0nUfOnQQOZ1uUanNCXb2pzpKZXrKbHJ3RdfwqMy8WOqmRWyXZbGF+HbSfxIFMtx9xcdC5SEtKpk01+AzLBJiRQ5Zer1c9/38o1x+KGj+feNXzT7cM46AHmCuXXvIZCNw67mljt0qMxlxwooYR3tj2EK67nrtClEDRzEVMWzKRhyYv2OiQB2gUy2d6C1q4CYCjENI3YNp+bkH/S6+r30FsAr07pv83l/d2k+uZYEdP4pA3BfHShsaArZ3R6XmcGFTQXs3onbQpe/D9e/oTp6yUSzyktkvigOSA4+gIE2JFRNQRbsJ91AMyGdCxAAXhaKhPdME08gIm1YP9xKJeFJltrQZpRpWLDjAzImSyuVpyEQadjSodvtitv5vHsUiqrFwTDFSMC0GCSqGSIb3DQEJFDEgHh4AYQBuAGQAcgBvAGkAZABkAGUAYgB1AGcAawBlAHkwIQYJKoZIhvcNAQkVMRQEElRpbWUgMTc5ODA4Mzk5MDQ2NzCCA/EGCSqGSIb3DQEHBqCCA+IwggPeAgEAMIID1wYJKoZIhvcNAQcBMGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBSVk/bX7gxkB6UmKZegxNfrnz4TigICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEA7yWurYibOaDiYw6zEE3eOAggNgD0IND/JZNimf6nxE0jr96oxkESAUVl/EhvrUdGpWrC5yRzbGD7KcuIJckrvn2mhXvMzI+FC5n+KygiBWuWBu9MwuksaDqeu0qxevxsGm3QYbhCTEGXtUmjoXYJjU0EjootYuMWyzrZjJvRAw/bruqEnsLUHF6Mo4rHDJfCkDEnNTkmmFzJEqJddwNHyky7xZRGny2T45JfXCZwF/a5cu/xj3GZCALpdsdHn7cBOkjdoSzRmP5TCdqbsB+e5GaWvIngbM1uDHUvVdTa4OzgX7QPa01JBn3A9rWqmnQOYgx7sCLv36e5vgseUbsxwTMFVcYa0nzpCmZv3Yw7LV5sW0RiZs6niinnJCaXhSHZTJog/Z+Nauu4lwgpyQ1KADx0HTDX/Fq0QriYaEPRxnbGf/EiiCT2r/Z5tobE4d8ehiN5g476R5p3NzNvpnV3bmYj+40UDAhOAxmcejW020jMqzyE9IjoMGj08Qprt6JBzdfj1G12NtD764QWJs/xAXKLd9wtgbE4wE1FP9VxdxkcxNnsrRGJtymihf6X8nFIqDW94ER7A9bi4jukB9UdOtCdQFHzVGkVPQmmHk8RjdRhsXOSN/OPCTYU+r2erwMHTMek9zpZLsOJj9AZVfkzwsPVmA6lneVjoWB1mf9Vz+oP3qloMkjy/LnAgX5YLYZL6qpVoSEIWvbtjyJyU3CYH9b4hp3+cCjtkQfACXPK69SpJGGoww9OeyhNXKd0695xjyc4TYmcyVIxLuHxTV+Bp9qccCqtNACzAtiQQPLnjstA9s9SpKNcm/F/H/XGH+ITawmCA8sPLoKCTe22g/7Ziz/wRFHq35d9EGc8Y6qOc1HegYPw6IVAeaEyP2D8N+12brk80pv6F1ynV203wF2xjkVSMwF3hYUGdsh5V+UEZQvxp1kcYE46hbsx3L1e1a8aZMUQGsdkwLiypwJ2s8nTgpr8Zq4C3O+CfCJgTLcVm3lfvMYDY3/OdUQvJcAlQujQfU2lMUbSq9jcE3HvNxVo3NaMnoZWeTvt619eXWJDOyjG4jAyiMY62P16pj6Hg3hDM/sbLpYiRrutn2hmC85RTF6k+am5p+BJ1s6FB7eg0ezfrbqnAsia+2oNhFJWAjIJcyOE2UIdc63Fmg6itfpqOLNQqjME0wMTANBglghkgBZQMEAgEFAAQgYBxzLwkbbyHFj8t8c/V8qwcL9tLSTbuOiigbi2PEiysEFMtxOrbnHfjoWFk3LU1mn2II7jJTAgInEA==" | base64 -d > app/debug.p12
+
+          cat > $J/AlarmReceiver.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.content.*;
+
+          public class AlarmReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent i) {
+                  c.startForegroundService(new Intent(c, CallService.class).setAction("FIRE")
+                          .putExtra("id", i.getIntExtra("id", 0))
+                          .putExtra("kind", i.getIntExtra("kind", 2)));
+              }
+          }
+          EOF
 
           cat > $J/BootReceiver.java <<'EOF'
           package com.example.fakecall;
 
           import android.content.*;
+          import org.json.*;
 
           public class BootReceiver extends BroadcastReceiver {
               @Override
               public void onReceive(Context c, Intent i) {
-                  if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())
-                          && c.getSharedPreferences("s", 0).getBoolean("enabled", false)) {
+                  JSONArray a = Store.all(c);
+                  for (int n = 0; n < a.length(); n++) Store.schedule(c, a.optJSONObject(n));
+                  if (Store.sp(c).getBoolean("power", false)) {
                       c.startForegroundService(new Intent(c, CallService.class));
                   }
-              }
-          }
-          EOF
-
-          cat > $J/CallService.java <<'EOF'
-          package com.example.fakecall;
-
-          import android.app.*;
-          import android.content.*;
-          import android.media.*;
-          import android.media.session.*;
-          import android.net.Uri;
-          import android.os.*;
-
-          public class CallService extends Service {
-              static final int IDLE = 0, PENDING = 1, RINGING = 2, IN_CALL = 3;
-              static volatile int state = IDLE;
-              static volatile long answeredAt = 0;
-
-              private final Handler h = new Handler(Looper.getMainLooper());
-              private SharedPreferences p;
-              private MediaSession session;
-              private AudioTrack silent;
-              private MediaPlayer player;
-              private Vibrator vibrator;
-              private PowerManager.WakeLock wake;
-
-              private boolean watching = false;
-              private long armedAt = 0;
-              private long screenOnAt = -10000;
-              private int oldVolume = -1;
-
-              // Backup तरीका: कुछ phone सीधे volume बदलते हैं, उसे पकड़ना
-              private final BroadcastReceiver volume = new BroadcastReceiver() {
-                  @Override
-                  public void onReceive(Context c, Intent i) {
-                      if (SystemClock.elapsedRealtime() - armedAt < 1500) return;
-                      int now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
-                      int before = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
-                      if (now < 0 || before < 0 || now == before) return;
-                      pressed(now > before ? 1 : -1, "तरीका 2");
-                  }
-              };
-
-              private void pressed(int dir, String how) {
-                  int which = p.getInt("key", 0); // 0 दोनों, 1 up, 2 down
-                  if (dir == 0 || state != IDLE) return;
-                  if (which == 0 || (which == 1 && dir > 0) || (which == 2 && dir < 0)) {
-                      note("key", how);
-                      h.post(this::trigger);
-                  }
-              }
-
-              private void note(String k, String extra) {
-                  String t = new java.text.SimpleDateFormat("dd/MM HH:mm:ss",
-                          java.util.Locale.US).format(new java.util.Date());
-                  p.edit().putString("log_" + k, t + " " + extra).apply();
-              }
-
-              private final Runnable ringTask = this::ring;
-              private final Runnable missedTask = this::endCall;
-
-              private final BroadcastReceiver screen = new BroadcastReceiver() {
-                  @Override
-                  public void onReceive(Context c, Intent i) {
-                      if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
-                          // power 2 बार: screen जली और 2 second के अन्दर फिर बन्द
-                          boolean twice = SystemClock.elapsedRealtime() - screenOnAt < 2000;
-                          screenOnAt = -10000;
-                          if (twice && state == IDLE && p.getBoolean("enabled", false)
-                                  && p.getBoolean("power", true)) {
-                              note("key", "power button");
-                              trigger();
-                          } else {
-                              arm();
-                          }
-                      } else {
-                          screenOnAt = SystemClock.elapsedRealtime();
-                          disarm();
-                      }
-                  }
-              };
-
-              @Override
-              public IBinder onBind(Intent i) { return null; }
-
-              @Override
-              public void onCreate() {
-                  super.onCreate();
-                  p = getSharedPreferences("s", 0);
-                  vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-                  wake = ((PowerManager) getSystemService(POWER_SERVICE))
-                          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fakecall:wait");
-
-                  NotificationManager nm = getSystemService(NotificationManager.class);
-                  nm.createNotificationChannel(new NotificationChannel(
-                          "bg", "Background", NotificationManager.IMPORTANCE_MIN));
-                  NotificationChannel call = new NotificationChannel(
-                          "call", "Incoming call", NotificationManager.IMPORTANCE_HIGH);
-                  call.setSound(null, null);
-                  call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-                  nm.createNotificationChannel(call);
-
-                  startForeground(1, new Notification.Builder(this, "bg")
-                          .setSmallIcon(android.R.drawable.sym_action_call)
-                          .setContentTitle("Fake Call तैयार है")
-                          .setContentIntent(PendingIntent.getActivity(this, 0,
-                                  new Intent(this, MainActivity.class),
-                                  PendingIntent.FLAG_IMMUTABLE))
-                          .build());
-
-                  IntentFilter f = new IntentFilter();
-                  f.addAction(Intent.ACTION_SCREEN_OFF);
-                  f.addAction(Intent.ACTION_SCREEN_ON);
-                  registerReceiver(screen, f);
-
-                  if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) arm();
-              }
-
-              @Override
-              public int onStartCommand(Intent i, int flags, int id) {
-                  String a = i == null ? null : i.getAction();
-                  if ("TRIGGER".equals(a)) trigger();
-                  else if ("ANSWER".equals(a)) answer();
-                  else if ("END".equals(a)) endCall();
-                  else if ("SILENCE".equals(a)) stopRing();
-                  return START_STICKY;
-              }
-
-              // Screen बन्द होने पर volume button पकड़ना
-              private void arm() {
-                  if (state != IDLE || session != null || !p.getBoolean("enabled", false)) return;
-                  AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                          if (am.isMusicActive()) { // गाना चल रहा हो तो volume normal रहे
-                      note("arm", "रुका: कोई audio चल रहा था");
-                      return;
-                  }
-
-                  session = new MediaSession(this, "FakeCall");
-                  session.setPlaybackState(new PlaybackState.Builder()
-                          .setState(PlaybackState.STATE_PLAYING, 0, 1f).build());
-                  session.setPlaybackToRemote(new VolumeProvider(
-                          VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
-                      @Override
-                      public void onAdjustVolume(int dir) {
-                          pressed(dir, "तरीका 1");
-                      }
-                  });
-                  session.setActive(true);
-                  playSilence();
-
-                  // बीच का volume रखें ताकि Up और Down दोनों से बदलाव हो
-                  int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-                  oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                  try { am.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2, 0); }
-                  catch (Exception ignored) { }
-                  armedAt = SystemClock.elapsedRealtime();
-                  registerReceiver(volume, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
-                  watching = true;
-                  note("arm", "तैयार");
-              }
-
-              private void disarm() {
-                  if (watching) {
-                      unregisterReceiver(volume);
-                      watching = false;
-                  }
-                  if (oldVolume >= 0) {
-                      try {
-                          ((AudioManager) getSystemService(AUDIO_SERVICE))
-                                  .setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0);
-                      } catch (Exception ignored) { }
-                      oldVolume = -1;
-                  }
-                  if (session != null) {
-                      session.setActive(false);
-                      session.release();
-                      session = null;
-                  }
-                  if (silent != null) {
-                      silent.release();
-                      silent = null;
-                  }
-              }
-
-              private void playSilence() {
-                  try {
-                      short[] data = new short[8000];
-                      for (int n = 0; n < data.length; n += 2) data[n] = 1;
-                      silent = new AudioTrack.Builder()
-                              .setAudioAttributes(new AudioAttributes.Builder()
-                                      .setUsage(AudioAttributes.USAGE_MEDIA).build())
-                              .setAudioFormat(new AudioFormat.Builder()
-                                      .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                      .setSampleRate(8000)
-                                      .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                              .setBufferSizeInBytes(data.length * 2)
-                              .setTransferMode(AudioTrack.MODE_STATIC)
-                              .build();
-                      silent.write(data, 0, data.length);
-                      silent.setLoopPoints(0, data.length, -1);
-                      silent.play();
-                  } catch (Exception e) {
-                      silent = null;
-                  }
-              }
-
-              private void trigger() {
-                  if (state != IDLE) return;
-                  state = PENDING;
-                  long delay = p.getInt("delay", 10) * 1000L;
-                  wake.acquire(delay + 60000);
-                  h.postDelayed(ringTask, delay);
-                  disarm();
-              }
-
-              private void ring() {
-                  state = RINGING;
-                  Intent ui = new Intent(this, CallActivity.class)
-                          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                  PendingIntent pi = PendingIntent.getActivity(this, 1, ui,
-                          PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                  getSystemService(NotificationManager.class).notify(2,
-                          new Notification.Builder(this, "call")
-                                  .setSmallIcon(android.R.drawable.sym_action_call)
-                                  .setContentTitle(p.getString("name", "Papa"))
-                                  .setContentText("Incoming call")
-                                  .setCategory(Notification.CATEGORY_CALL)
-                                  .setVisibility(Notification.VISIBILITY_PUBLIC)
-                                  .setOngoing(true)
-                                  .setContentIntent(pi)
-                                  .setFullScreenIntent(pi, true)
-                                  .build());
-                  try { startActivity(ui); } catch (Exception ignored) { }
-
-                  String saved = p.getString("tone", null);
-                  Uri def = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                  if (!play(saved == null ? def : Uri.parse(saved))) play(def);
-
-                  AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                  if (p.getBoolean("vibrate", true)
-                          && am.getRingerMode() != AudioManager.RINGER_MODE_SILENT) {
-                      vibrator.vibrate(VibrationEffect.createWaveform(
-                              new long[]{0, 1000, 1000}, 0));
-                  }
-                  h.postDelayed(missedTask, 45000);
-              }
-
-              private boolean play(Uri u) {
-                  try {
-                      player = new MediaPlayer();
-                      player.setAudioAttributes(new AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
-                      player.setDataSource(this, u);
-                      player.setLooping(true);
-                      player.prepare();
-                      player.start();
-                      return true;
-                  } catch (Exception e) {
-                      if (player != null) player.release();
-                      player = null;
-                      return false;
-                  }
-              }
-
-              private void stopRing() {
-                  h.removeCallbacks(missedTask);
-                  if (player != null) {
-                      player.release();
-                      player = null;
-                  }
-                  vibrator.cancel();
-              }
-
-              private void answer() {
-                  if (state != RINGING) return;
-                  stopRing();
-                  answeredAt = SystemClock.elapsedRealtime();
-                  state = IN_CALL;
-                  getSystemService(NotificationManager.class).cancel(2);
-              }
-
-              private void endCall() {
-                  h.removeCallbacks(ringTask);
-                  stopRing();
-                  state = IDLE;
-                  getSystemService(NotificationManager.class).cancel(2);
-                  if (wake.isHeld()) wake.release();
-                  if (!p.getBoolean("enabled", false)) stopSelf();
-                  else if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) arm();
-              }
-
-              @Override
-              public void onDestroy() {
-                  h.removeCallbacksAndMessages(null);
-                  stopRing();
-                  disarm();
-                  unregisterReceiver(screen);
-                  getSystemService(NotificationManager.class).cancel(2);
-                  if (wake.isHeld()) wake.release();
-                  state = IDLE;
-                  super.onDestroy();
               }
           }
           EOF
@@ -420,6 +171,7 @@ jobs:
           import android.os.*;
           import android.view.*;
           import android.widget.*;
+          import org.json.JSONObject;
 
           public class CallActivity extends Activity {
               private final Handler h = new Handler(Looper.getMainLooper());
@@ -429,7 +181,7 @@ jobs:
                   @Override
                   public void run() {
                       int s = CallService.state;
-                      if (s != CallService.RINGING && s != CallService.IN_CALL) {
+                      if (s == CallService.IDLE) {
                           finishAndRemoveTask();
                           return;
                       }
@@ -444,6 +196,8 @@ jobs:
                   setShowWhenLocked(true);
                   setTurnScreenOn(true);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  getWindow().setStatusBarColor(Color.rgb(70, 130, 158));
+                  getWindow().setNavigationBarColor(Color.rgb(15, 15, 45));
               }
 
               @Override
@@ -461,62 +215,91 @@ jobs:
 
               private void draw(int s) {
                   shown = s;
+                  JSONObject o = Store.get(this, CallService.current);
+                  if (o == null) o = new JSONObject();
+
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setGravity(Gravity.CENTER_HORIZONTAL);
-                  root.setBackgroundColor(Color.rgb(20, 28, 38));
-                  root.setPadding(dp(24), dp(80), dp(24), dp(64));
+                  root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                          Color.rgb(74, 134, 160), Color.rgb(42, 58, 99), Color.rgb(15, 15, 42)}));
+                  root.setPadding(dp(20), dp(56), dp(20), dp(36));
 
-                  String name = getSharedPreferences("s", 0).getString("name", "Papa");
-                  String num = getSharedPreferences("s", 0).getString("number", "Mobile");
+                  TextView name = text(o.optString("name"), 34, Color.WHITE);
+                  name.setMaxLines(2);
+                  root.addView(name);
+                  String sub = o.optString("number");
+                  if (!o.optString("place").isEmpty()) sub += "   " + o.optString("place");
+                  root.addView(text(sub, 16, Color.argb(190, 255, 255, 255)));
 
-                  root.addView(text(s == CallService.RINGING ? "Incoming call" : "Call चल रहा है", 18));
                   if (s == CallService.IN_CALL) {
+                      LinearLayout line = new LinearLayout(this);
+                      line.setGravity(Gravity.CENTER);
+                      line.setPadding(0, dp(24), 0, 0);
+                      TextView hd = text(" HD ", 12, Color.rgb(40, 60, 100));
+                      hd.setBackgroundColor(Color.argb(230, 255, 255, 255));
+                      line.addView(hd);
                       Chronometer c = new Chronometer(this);
                       c.setBase(CallService.answeredAt);
-                      c.setTextSize(24);
-                      c.setTextColor(Color.rgb(120, 220, 140));
-                      c.setGravity(Gravity.CENTER);
+                      c.setTextSize(18);
+                      c.setTextColor(Color.WHITE);
+                      c.setPadding(dp(12), 0, 0, 0);
                       c.start();
-                      root.addView(c);
+                      line.addView(c);
+                      root.addView(line);
                   }
-                  TextView n = text(name, 36);
-                  n.setPadding(0, dp(32), 0, dp(8));
-                  root.addView(n);
-                  root.addView(text(num, 18));
 
                   root.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
-                  LinearLayout row = new LinearLayout(this);
-                  row.setGravity(Gravity.CENTER);
-                  if (s == CallService.RINGING) {
-                      row.addView(round("काटें", Color.rgb(220, 50, 50), "END"));
-                      row.addView(new View(this), new LinearLayout.LayoutParams(dp(96), 1));
-                      row.addView(round("उठाएँ", Color.rgb(40, 170, 80), "ANSWER"));
+                  if (s == CallService.IN_CALL) {
+                      root.addView(row(item("notes", "Notes"), item("add", "Add call"),
+                              item("mute", "Mute")));
+                      root.addView(row(item("record", "Record audio"), item("video", "Video call"),
+                              item("hold", "Hold")));
+                      root.addView(row(item("keypad", ""),
+                              button("end", Color.rgb(217, 76, 72), "END"), item("speaker", "")));
                   } else {
-                      row.addView(round("काटें", Color.rgb(220, 50, 50), "END"));
+                      root.addView(row(item("clock", "Reminders"), new View(this), item("chat", "Reply")));
+                      root.addView(row(button("end", Color.rgb(217, 76, 72), "END"), new View(this),
+                              button("answer", Color.rgb(52, 222, 115), "ANSWER")));
                   }
-                  root.addView(row);
                   setContentView(root);
               }
 
-              private TextView text(String s, int size) {
+              private LinearLayout row(View a, View b, View c) {
+                  LinearLayout r = new LinearLayout(this);
+                  r.setPadding(0, dp(14), 0, dp(14));
+                  r.setGravity(Gravity.CENTER_VERTICAL);
+                  for (View v : new View[]{a, b, c}) {
+                      r.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  }
+                  return r;
+              }
+
+              private View item(String icon, String label) {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setGravity(Gravity.CENTER_HORIZONTAL);
+                  Icon i = new Icon(this, icon, Color.WHITE, 0, 0.7f);
+                  box.addView(i, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                  if (!label.isEmpty()) box.addView(text(label, 13, Color.WHITE));
+                  box.setOnClickListener(v -> v.setAlpha(v.getAlpha() == 1f ? 0.45f : 1f));
+                  return box;
+              }
+
+              private View button(String icon, int color, String action) {
+                  FrameLayout f = new FrameLayout(this);
+                  Icon i = new Icon(this, icon, Color.WHITE, color, 0.5f);
+                  f.addView(i, new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER));
+                  i.setOnClickListener(v -> send(action));
+                  return f;
+              }
+
+              private TextView text(String s, int size, int color) {
                   TextView t = new TextView(this);
                   t.setText(s);
                   t.setTextSize(size);
-                  t.setTextColor(Color.WHITE);
+                  t.setTextColor(color);
                   t.setGravity(Gravity.CENTER);
-                  return t;
-              }
-
-              private View round(String label, int color, String action) {
-                  TextView t = text(label, 16);
-                  GradientDrawable d = new GradientDrawable();
-                  d.setShape(GradientDrawable.OVAL);
-                  d.setColor(color);
-                  t.setBackground(d);
-                  t.setLayoutParams(new LinearLayout.LayoutParams(dp(80), dp(80)));
-                  t.setOnClickListener(v -> send(action));
                   return t;
               }
 
@@ -531,8 +314,7 @@ jobs:
               @Override
               public boolean onKeyDown(int code, KeyEvent e) {
                   if (CallService.state == CallService.RINGING
-                          && (code == KeyEvent.KEYCODE_VOLUME_UP
-                          || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+                          && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
                       send("SILENCE");
                       return true;
                   }
@@ -544,128 +326,552 @@ jobs:
           }
           EOF
 
-          cat > $J/MainActivity.java <<'EOF'
+          cat > $J/CallService.java <<'EOF'
           package com.example.fakecall;
 
-          import android.app.Activity;
+          import android.app.*;
           import android.content.*;
+          import android.media.*;
           import android.net.Uri;
           import android.os.*;
-          import android.provider.Settings;
-          import android.text.InputType;
-          import android.view.View;
-          import android.widget.*;
+          import android.provider.MediaStore;
+          import org.json.JSONObject;
 
-          public class MainActivity extends Activity {
-              private SharedPreferences p;
-              private EditText name, number, delay;
-              private Spinner key;
-              private CheckBox vibrate, power;
-              private TextView tone, status;
+          public class CallService extends Service {
+              static final int IDLE = 0, RINGING = 1, IN_CALL = 2;
+              static volatile int state = IDLE;
+              static volatile long answeredAt = 0;
+              static volatile int current = 0;
+
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private MediaPlayer player;
+              private Vibrator vibrator;
+              private PowerManager.WakeLock wake;
+              private long screenOnAt = -10000;
+              private boolean waiting = false;
+              private Runnable waitTask;
+
+              private final Runnable missed = this::endCall;
+
+              // Power button 2 बार: screen जली और 2 second के अन्दर फिर बन्द
+              private final BroadcastReceiver screen = new BroadcastReceiver() {
+                  @Override
+                  public void onReceive(Context c, Intent i) {
+                      if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) {
+                          screenOnAt = SystemClock.elapsedRealtime();
+                          return;
+                      }
+                      boolean twice = SystemClock.elapsedRealtime() - screenOnAt < 2000;
+                      screenOnAt = -10000;
+                      if (twice && Store.sp(c).getBoolean("power", false)) {
+                          trigger(Store.sp(c).getInt("powerId", 0));
+                      }
+                  }
+              };
 
               @Override
-              protected void onResume() {
-                  super.onResume();
-                  status.setText("जाँच:\nScreen बन्द पर: " + p.getString("log_arm", "अभी तक नहीं")
-                          + "\nButton पकड़ा: " + p.getString("log_key", "अभी तक नहीं"));
+              public IBinder onBind(Intent i) { return null; }
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                  wake = ((PowerManager) getSystemService(POWER_SERVICE))
+                          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fakecall:run");
+
+                  NotificationManager nm = getSystemService(NotificationManager.class);
+                  nm.createNotificationChannel(new NotificationChannel(
+                          "bg", "Background", NotificationManager.IMPORTANCE_MIN));
+                  NotificationChannel call = new NotificationChannel(
+                          "call", "Calls", NotificationManager.IMPORTANCE_HIGH);
+                  call.setSound(null, null);
+                  call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                  nm.createNotificationChannel(call);
+
+                  startForeground(1, new Notification.Builder(this, "bg")
+                          .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+                          .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()))
+                          .setContentIntent(PendingIntent.getActivity(this, 0,
+                                  new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                          .build());
+
+                  IntentFilter f = new IntentFilter();
+                  f.addAction(Intent.ACTION_SCREEN_OFF);
+                  f.addAction(Intent.ACTION_SCREEN_ON);
+                  registerReceiver(screen, f);
               }
-              private LinearLayout box;
+
+              @Override
+              public int onStartCommand(Intent i, int flags, int startId) {
+                  String a = i == null ? null : i.getAction();
+                  if ("FIRE".equals(a)) fire(i.getIntExtra("id", 0), i.getIntExtra("kind", 2));
+                  else if ("TEST".equals(a)) trigger(i.getIntExtra("id", 0));
+                  else if ("ANSWER".equals(a)) answer();
+                  else if ("END".equals(a)) endCall();
+                  else if ("SILENCE".equals(a)) stopRing();
+                  else if ("MSG_CLOSED".equals(a)) { callBack(current); idle(); }
+                  else maybeStop();
+                  return Store.sp(this).getBoolean("power", false) ? START_STICKY : START_NOT_STICKY;
+              }
+
+              // चुनी हुई देरी के बाद चलाना
+              private void trigger(int id) {
+                  JSONObject o = Store.get(this, id);
+                  if (o == null || state != IDLE || waiting) { maybeStop(); return; }
+                  Store.sp(this).edit().putInt("cbn" + id, 0).apply();
+                  long delay = Store.millis(o, "d");
+                  if (delay > 600000) {
+                      Store.alarm(this, id, 2, System.currentTimeMillis() + delay);
+                      maybeStop();
+                      return;
+                  }
+                  waiting = true;
+                  wake.acquire(delay + 120000);
+                  waitTask = () -> { waiting = false; fire(id, 2); };
+                  h.postDelayed(waitTask, delay);
+              }
+
+              private void fire(int id, int kind) {
+                  JSONObject o = Store.get(this, id);
+                  if (o == null) { maybeStop(); return; }
+                  if (kind == 1) {
+                      Store.sp(this).edit().putInt("cbn" + id, 0).apply();
+                      if (o.optBoolean("daily")) {
+                          Store.schedule(this, o);
+                      } else {
+                          try { o.put("sched", false); } catch (Exception ignored) { }
+                          Store.put(this, o);
+                      }
+                  }
+                  if (state != IDLE) return;
+                  current = id;
+                  if (!wake.isHeld()) wake.acquire(120000);
+                  int action = o.optInt("action");
+                  if (action == Store.CALL) {
+                      ring(o);
+                  } else if (action == Store.MESSAGE) {
+                      message(o);
+                  } else {
+                      Intent ui;
+                      if (action == Store.CAMERA) {
+                          KeyguardManager k = getSystemService(KeyguardManager.class);
+                          ui = new Intent(k.isKeyguardLocked()
+                                  ? MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
+                                  : MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+                      } else {
+                          ui = new Intent(this, CaptureActivity.class)
+                                  .putExtra("video", action == Store.VIDEO);
+                      }
+                      show(ui, Store.actionName(this, action), "");
+                      h.postDelayed(this::idle, 3000);
+                  }
+              }
+
+              private void show(Intent ui, String title, String text) {
+                  ui.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  PendingIntent pi = PendingIntent.getActivity(this, 1, ui,
+                          PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                  getSystemService(NotificationManager.class).notify(2,
+                          new Notification.Builder(this, "call")
+                                  .setSmallIcon(android.R.drawable.sym_action_call)
+                                  .setContentTitle(title)
+                                  .setContentText(text)
+                                  .setCategory(Notification.CATEGORY_CALL)
+                                  .setVisibility(Notification.VISIBILITY_PUBLIC)
+                                  .setAutoCancel(true)
+                                  .setContentIntent(pi)
+                                  .setFullScreenIntent(pi, true)
+                                  .build());
+                  try { startActivity(ui); } catch (Exception ignored) { }
+              }
+
+              private Uri tone(JSONObject o, int type) {
+                  String s = o.optString("tone", "");
+                  return s.isEmpty() ? RingtoneManager.getDefaultUri(type) : Uri.parse(s);
+              }
+
+              private void ring(JSONObject o) {
+                  state = RINGING;
+                  show(new Intent(this, CallActivity.class), o.optString("name"), "Incoming call");
+                  int type = RingtoneManager.TYPE_RINGTONE;
+                  if (!play(tone(o, type), true)) play(RingtoneManager.getDefaultUri(type), true);
+                  buzz(o, new long[]{0, 1000, 1000}, 0);
+                  h.postDelayed(missed, 45000);
+              }
+
+              private void message(JSONObject o) {
+                  show(new Intent(this, MessageActivity.class), o.optString("name"), o.optString("msg"));
+                  int type = RingtoneManager.TYPE_NOTIFICATION;
+                  if (!play(tone(o, type), false)) play(RingtoneManager.getDefaultUri(type), false);
+                  buzz(o, new long[]{0, 300, 200, 300}, -1);
+              }
+
+              private void buzz(JSONObject o, long[] pattern, int repeat) {
+                  AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                  if (o.optBoolean("vibrate", true) && am.getRingerMode() != AudioManager.RINGER_MODE_SILENT) {
+                      vibrator.vibrate(VibrationEffect.createWaveform(pattern, repeat));
+                  }
+              }
+
+              private boolean play(Uri u, boolean loop) {
+                  try {
+                      if (player != null) player.release();
+                      player = new MediaPlayer();
+                      player.setAudioAttributes(new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+                      player.setDataSource(this, u);
+                      player.setLooping(loop);
+                      player.prepare();
+                      player.start();
+                      return true;
+                  } catch (Exception e) {
+                      if (player != null) player.release();
+                      player = null;
+                      return false;
+                  }
+              }
+
+              private void stopRing() {
+                  h.removeCallbacks(missed);
+                  if (player != null) {
+                      player.release();
+                      player = null;
+                  }
+                  vibrator.cancel();
+              }
+
+              private void answer() {
+                  if (state != RINGING) return;
+                  stopRing();
+                  answeredAt = SystemClock.elapsedRealtime();
+                  state = IN_CALL;
+                  getSystemService(NotificationManager.class).cancel(2);
+              }
+
+              private void endCall() {
+                  if (state == IDLE) { maybeStop(); return; }
+                  stopRing();
+                  getSystemService(NotificationManager.class).cancel(2);
+                  callBack(current);
+                  idle();
+              }
+
+              // काटने के बाद दोबारा call
+              private void callBack(int id) {
+                  JSONObject o = Store.get(this, id);
+                  if (o == null || !o.optBoolean("cb")) return;
+                  int done = Store.sp(this).getInt("cbn" + id, 0);
+                  if (done >= o.optInt("cbCount", 1)) return;
+                  Store.sp(this).edit().putInt("cbn" + id, done + 1).apply();
+                  Store.alarm(this, id, 2,
+                          System.currentTimeMillis() + Math.max(5000, Store.millis(o, "cb")));
+              }
+
+              private void idle() {
+                  state = IDLE;
+                  if (wake.isHeld()) wake.release();
+                  maybeStop();
+              }
+
+              private void maybeStop() {
+                  if (state == IDLE && !waiting && !Store.sp(this).getBoolean("power", false)) stopSelf();
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (waitTask != null) h.removeCallbacks(waitTask);
+                  waiting = false;
+                  stopRing();
+                  unregisterReceiver(screen);
+                  if (wake.isHeld()) wake.release();
+                  state = IDLE;
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+          cat > $J/CaptureActivity.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.hardware.Camera;
+          import android.media.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.File;
+
+          // वीडियो / वॉइस रिकॉर्डिंग (screen पर दिखती रहती है)
+          @SuppressWarnings("deprecation")
+          public class CaptureActivity extends Activity implements SurfaceHolder.Callback {
+              private boolean video;
+              private MediaRecorder recorder;
+              private Camera camera;
+              private ParcelFileDescriptor file;
+              private Chronometer timer;
 
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  p = getSharedPreferences("s", 0);
-                  box = new LinearLayout(this);
-                  box.setOrientation(LinearLayout.VERTICAL);
-                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
-                  box.setPadding(pad, pad, pad, pad);
+                  setShowWhenLocked(true);
+                  setTurnScreenOn(true);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  getSystemService(NotificationManager.class).cancel(2);
+                  video = getIntent().getBooleanExtra("video", false);
 
-                  label("Caller का नाम");
-                  name = field(p.getString("name", "Papa"), InputType.TYPE_CLASS_TEXT);
-                  label("Number");
-                  number = field(p.getString("number", "Mobile"), InputType.TYPE_CLASS_TEXT);
-                  label("कितने second बाद call आए");
-                  delay = field(String.valueOf(p.getInt("delay", 10)), InputType.TYPE_CLASS_NUMBER);
+                  if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED
+                          || (video && checkSelfPermission("android.permission.CAMERA")
+                          != PackageManager.PERMISSION_GRANTED)) {
+                      Toast.makeText(this, Store.t(this, "पहले Camera / Mic permission दें",
+                              "Allow Camera / Mic first"), Toast.LENGTH_LONG).show();
+                      finish();
+                      return;
+                  }
 
-                  label("कौन सा volume button");
-                  key = new Spinner(this);
-                  key.setAdapter(new ArrayAdapter<>(this,
-                          android.R.layout.simple_spinner_dropdown_item,
-                          new String[]{"दोनों (Up या Down)", "सिर्फ Volume Up", "सिर्फ Volume Down"}));
-                  key.setSelection(p.getInt("key", 0));
-                  box.addView(key);
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(Color.BLACK);
+                  if (video) {
+                      SurfaceView preview = new SurfaceView(this);
+                      preview.getHolder().addCallback(this);
+                      root.addView(preview);
+                  }
+                  timer = new Chronometer(this);
+                  timer.setTextSize(28);
+                  timer.setTextColor(Color.RED);
+                  timer.setFormat("● REC  %s");
+                  root.addView(timer, new FrameLayout.LayoutParams(-2, -2,
+                          Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+                  Button stop = new Button(this);
+                  stop.setText(Store.t(this, "रोकें और Save करें", "Stop and save"));
+                  stop.setOnClickListener(v -> finish());
+                  root.addView(stop, new FrameLayout.LayoutParams(-2, -2,
+                          Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+                  root.setPadding(0, 80, 0, 80);
+                  setContentView(root);
 
-                  power = new CheckBox(this);
-                  power.setText("Power button 2 बार दबाने पर भी call आए");
-                  power.setChecked(p.getBoolean("power", true));
-                  box.addView(power);
+                  if (!video) start(null);
+              }
 
-                  vibrate = new CheckBox(this);
-                  vibrate.setText("Vibration");
-                  vibrate.setChecked(p.getBoolean("vibrate", true));
-                  box.addView(vibrate);
+              private void start(SurfaceHolder holder) {
+                  if (recorder != null) return;
+                  try {
+                      recorder = new MediaRecorder();
+                      if (video) {
+                          camera = Camera.open(0);
+                          camera.setDisplayOrientation(90);
+                          camera.setPreviewDisplay(holder);
+                          camera.startPreview();
+                          camera.unlock();
+                          recorder.setCamera(camera);
+                          recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+                          recorder.setVideoSource(MediaRecorder.VideoSource.CAMERA);
+                          recorder.setProfile(CamcorderProfile.get(CamcorderProfile.QUALITY_HIGH));
+                          recorder.setOrientationHint(90);
+                          recorder.setPreviewDisplay(holder.getSurface());
+                      } else {
+                          recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+                          recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                          recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+                      }
+                      setOutput();
+                      recorder.prepare();
+                      recorder.start();
+                      timer.setBase(SystemClock.elapsedRealtime());
+                      timer.start();
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Recording error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                      release();
+                      finish();
+                  }
+              }
 
-                  tone = label(p.getString("tone", null) == null
-                          ? "Ringtone: phone की default" : "Ringtone: आपकी चुनी हुई ✓");
-                  button("Ringtone चुनें", v -> {
+              private void setOutput() throws Exception {
+                  String name = "REC_" + System.currentTimeMillis() + (video ? ".mp4" : ".m4a");
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      ContentValues v = new ContentValues();
+                      v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                      v.put(MediaStore.MediaColumns.MIME_TYPE, video ? "video/mp4" : "audio/mp4");
+                      v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                              video ? "Movies/MyRecordings" : "Music/MyRecordings");
+                      Uri base = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                              : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                      Uri u = getContentResolver().insert(base, v);
+                      file = getContentResolver().openFileDescriptor(u, "rw");
+                      recorder.setOutputFile(file.getFileDescriptor());
+                  } else {
+                      recorder.setOutputFile(new File(getExternalFilesDir(null), name).getAbsolutePath());
+                  }
+              }
+
+              private void release() {
+                  if (recorder != null) {
+                      try { recorder.stop(); } catch (Exception ignored) { }
+                      recorder.release();
+                      recorder = null;
+                  }
+                  if (camera != null) {
+                      camera.release();
+                      camera = null;
+                  }
+                  if (file != null) {
+                      try { file.close(); } catch (Exception ignored) { }
+                      file = null;
+                  }
+              }
+
+              @Override
+              public void surfaceCreated(SurfaceHolder holder) { start(holder); }
+
+              @Override
+              public void surfaceChanged(SurfaceHolder holder, int f, int w, int hh) { }
+
+              @Override
+              public void surfaceDestroyed(SurfaceHolder holder) { release(); }
+
+              @Override
+              protected void onStop() {
+                  super.onStop();
+                  release();
+                  finish();
+              }
+          }
+          EOF
+
+          cat > $J/EditActivity.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.widget.*;
+          import org.json.JSONObject;
+
+          public class EditActivity extends Activity {
+              private JSONObject o;
+              private String tone = "";
+
+              private String t(String hi, String en) { return Store.t(this, hi, en); }
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  Ui.theme(this);
+                  super.onCreate(b);
+                  int id = getIntent().getIntExtra("id", 0);
+                  JSONObject saved = Store.get(this, id);
+                  boolean isNew = saved == null;
+                  o = isNew ? new JSONObject() : saved;
+                  tone = o.optString("tone", "");
+
+                  LinearLayout root = Ui.page(this);
+                  root.addView(Ui.title(this, isNew ? t("नया", "New") : t("बदलें", "Edit")));
+
+                  LinearLayout who = Ui.card(this, root);
+                  EditText name = Ui.field(this, who, t("नाम", "Name"), o.optString("name", "Papa"));
+                  EditText number = Ui.field(this, who, "Number", o.optString("number"));
+                  number.setInputType(InputType.TYPE_CLASS_PHONE);
+                  EditText place = Ui.field(this, who, t("नीचे की line (जैसे Rajasthan Mobile)",
+                          "Line under the number"), o.optString("place"));
+
+                  LinearLayout what = Ui.card(this, root);
+                  what.addView(Ui.text(this, t("क्या होगा", "What happens"), 18));
+                  String[] names = new String[5];
+                  for (int i = 0; i < 5; i++) names[i] = Store.actionName(this, i);
+                  Spinner action = new Spinner(this);
+                  action.setAdapter(new ArrayAdapter<>(this,
+                          android.R.layout.simple_spinner_dropdown_item, names));
+                  action.setSelection(o.optInt("action"));
+                  what.addView(action);
+                  EditText msg = Ui.field(this, what, t("मैसेज (सिर्फ मैसेज के लिए)",
+                          "Message text (for Message only)"), o.optString("msg"));
+                  Ui.button(this, what, t("Ringtone चुनें", "Choose ringtone"), v -> {
                       Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                       i.addCategory(Intent.CATEGORY_OPENABLE);
                       i.setType("audio/*");
                       startActivityForResult(i, 5);
                   });
+                  Switch vibrate = Ui.toggle(this, what, "Vibration", o.optBoolean("vibrate", true));
 
-                  button("✅ Save करके चालू करें", v -> {
-                      save();
-                      p.edit().putBoolean("enabled", true).apply();
-                      startForegroundService(new Intent(this, CallService.class));
-                      toast("चालू हो गया। अब screen बन्द करके volume दबाएँ");
+                  LinearLayout delay = Ui.card(this, root);
+                  delay.addView(Ui.text(this, t("Button दबाने के कितनी देर बाद",
+                          "Delay after button press"), 18));
+                  NumberPicker[] d = Ui.duration(this, delay,
+                          o.optInt("dH"), o.optInt("dM"), o.optInt("dS", 10));
+
+                  LinearLayout time = Ui.card(this, root);
+                  Switch sched = Ui.toggle(this, time, t("तय समय पर", "At a set time"),
+                          o.optBoolean("sched"));
+                  LinearLayout row = new LinearLayout(this);
+                  time.addView(row);
+                  int h24 = o.optInt("atH", 12);
+                  NumberPicker ah = Ui.wheel(this, row, t("घंटा", "Hour"), 1, 12,
+                          h24 % 12 == 0 ? 12 : h24 % 12);
+                  NumberPicker am = Ui.wheel(this, row, t("मिनट", "Min"), 0, 59, o.optInt("atM"));
+                  NumberPicker as = Ui.wheel(this, row, t("सेकंड", "Sec"), 0, 59, o.optInt("atS"));
+                  NumberPicker ap = Ui.wheel(this, row, "AM/PM", 0, 1, h24 < 12 ? 0 : 1);
+                  ap.setDisplayedValues(new String[]{"AM", "PM"});
+                  Switch daily = Ui.toggle(this, time, t("रोज़", "Every day"), o.optBoolean("daily"));
+
+                  LinearLayout back = Ui.card(this, root);
+                  Switch cb = Ui.toggle(this, back, t("काटने के बाद वापस आए",
+                          "Call again after cut"), o.optBoolean("cb"));
+                  back.addView(Ui.small(this, t("कितनी देर में", "After how long")));
+                  NumberPicker[] c = Ui.duration(this, back,
+                          o.optInt("cbH"), o.optInt("cbM", 1), o.optInt("cbS"));
+                  back.addView(Ui.small(this, t("कितनी बार", "How many times")));
+                  LinearLayout countRow = new LinearLayout(this);
+                  back.addView(countRow);
+                  NumberPicker count = Ui.wheel(this, countRow, "", 1, 20, o.optInt("cbCount", 1));
+
+                  Ui.button(this, root, "✅ Save", v -> {
+                      try {
+                          for (NumberPicker n : new NumberPicker[]{ah, am, as, ap, count,
+                                  d[0], d[1], d[2], c[0], c[1], c[2]}) n.clearFocus();
+                          int newId = isNew ? Store.newId(this) : id;
+                          o.put("id", newId);
+                          o.put("name", name.getText().toString());
+                          o.put("number", number.getText().toString());
+                          o.put("place", place.getText().toString());
+                          o.put("action", action.getSelectedItemPosition());
+                          o.put("msg", msg.getText().toString());
+                          o.put("tone", tone);
+                          o.put("vibrate", vibrate.isChecked());
+                          o.put("dH", d[0].getValue());
+                          o.put("dM", d[1].getValue());
+                          o.put("dS", d[2].getValue());
+                          o.put("sched", sched.isChecked());
+                          o.put("atH", ah.getValue() % 12 + ap.getValue() * 12);
+                          o.put("atM", am.getValue());
+                          o.put("atS", as.getValue());
+                          o.put("daily", daily.isChecked());
+                          o.put("cb", cb.isChecked());
+                          o.put("cbH", c[0].getValue());
+                          o.put("cbM", c[1].getValue());
+                          o.put("cbS", c[2].getValue());
+                          o.put("cbCount", count.getValue());
+                          Store.put(this, o);
+                          Store.cancel(this, newId, 2);
+                          Store.schedule(this, o);
+                          if (Store.sp(this).getInt("powerId", 0) == 0) {
+                              Store.sp(this).edit().putInt("powerId", newId).apply();
+                          }
+                          finish();
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                      }
                   });
-                  button("⛔ बन्द करें", v -> {
-                      p.edit().putBoolean("enabled", false).apply();
-                      stopService(new Intent(this, CallService.class));
-                      toast("बन्द हो गया");
-                  });
-                  button("Test call (अभी lock करें)", v -> {
-                      save();
-                      startForegroundService(
-                              new Intent(this, CallService.class).setAction("TRIGGER"));
-                      toast("Call आने वाली है");
-                  });
-
-                  status = label("");
-                  label("\nनीचे की सभी permission एक बार दें:");
-                  button("1. ऊपर दिखने (overlay) की permission", v -> open(new Intent(
-                          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                          Uri.parse("package:" + getPackageName()))));
-                  button("2. Battery restriction हटाएँ", v -> open(new Intent(
-                          Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                          Uri.parse("package:" + getPackageName()))));
-                  button("3. App settings (Autostart / Lock screen)", v -> open(new Intent(
-                          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                          Uri.parse("package:" + getPackageName()))));
-
-                  ScrollView sc = new ScrollView(this);
-                  sc.addView(box);
-                  setContentView(sc);
-
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                  if (!isNew) {
+                      Ui.button(this, root, t("🗑 हटाएँ", "🗑 Delete"), v -> {
+                          Store.delete(this, id);
+                          finish();
+                      });
                   }
-              }
-
-              private void save() {
-                  int d = 10;
-                  try { d = Integer.parseInt(delay.getText().toString().trim()); }
-                  catch (Exception ignored) { }
-                  d = Math.max(0, Math.min(d, 3600));
-                  p.edit()
-                          .putString("name", name.getText().toString())
-                          .putString("number", number.getText().toString())
-                          .putInt("delay", d)
-                          .putInt("key", key.getSelectedItemPosition())
-                          .putBoolean("vibrate", vibrate.isChecked())
-                          .putBoolean("power", power.isChecked())
-                          .apply();
               }
 
               @Override
@@ -675,42 +881,627 @@ jobs:
                       Uri u = data.getData();
                       getContentResolver().takePersistableUriPermission(
                               u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                      p.edit().putString("tone", u.toString()).apply();
-                      tone.setText("Ringtone: आपकी चुनी हुई ✓");
+                      tone = u.toString();
+                      Toast.makeText(this, t("Ringtone चुन ली", "Ringtone selected"),
+                              Toast.LENGTH_SHORT).show();
+                  }
+              }
+          }
+          EOF
+
+          cat > $J/Icon.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.content.Context;
+          import android.graphics.*;
+          import android.view.View;
+
+          // Call screen के icon
+          class Icon extends View {
+              private final String kind;
+              private final int color, circle;
+              private final float scale;
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              Icon(Context c, String kind, int color, int circle, float scale) {
+                  super(c);
+                  this.kind = kind;
+                  this.color = color;
+                  this.circle = circle;
+                  this.scale = scale;
+              }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  float w = getWidth(), h = getHeight(), size = Math.min(w, h);
+                  if (circle != 0) {
+                      p.setStyle(Paint.Style.FILL);
+                      p.setColor(circle);
+                      c.drawCircle(w / 2, h / 2, size / 2, p);
+                  }
+                  float u = size * scale / 24f;
+                  c.save();
+                  c.translate(w / 2 - 12 * u, h / 2 - 12 * u);
+                  c.scale(u, u);
+                  p.setColor(color);
+                  p.setStrokeWidth(2);
+                  p.setStrokeCap(Paint.Cap.ROUND);
+                  p.setStyle(Paint.Style.FILL);
+                  switch (kind) {
+                      case "answer":
+                          handset(c);
+                          break;
+                      case "end":
+                          c.rotate(135, 12, 12);
+                          handset(c);
+                          break;
+                      case "add":
+                          handset(c);
+                          line(c, 17, 3, 17, 10);
+                          line(c, 13.5f, 6.5f, 20.5f, 6.5f);
+                          break;
+                      case "hold":
+                          handset(c);
+                          line(c, 15, 3, 15, 9);
+                          line(c, 20, 3, 20, 9);
+                          break;
+                      case "mute":
+                          c.drawRoundRect(9, 3, 15, 14, 3, 3, p);
+                          p.setStyle(Paint.Style.STROKE);
+                          c.drawArc(6, 5, 18, 17, 0, 180, false, p);
+                          line(c, 12, 17, 12, 21);
+                          line(c, 4, 4, 20, 20);
+                          break;
+                      case "video":
+                          c.drawRoundRect(3, 6, 16, 18, 2, 2, p);
+                          Path v = new Path();
+                          v.moveTo(16, 12);
+                          v.lineTo(22, 7);
+                          v.lineTo(22, 17);
+                          v.close();
+                          c.drawPath(v, p);
+                          break;
+                      case "record":
+                          p.setStyle(Paint.Style.STROKE);
+                          c.drawRoundRect(3, 5, 21, 19, 2, 2, p);
+                          c.drawCircle(8.5f, 12, 2.5f, p);
+                          c.drawCircle(15.5f, 12, 2.5f, p);
+                          line(c, 8.5f, 14.5f, 15.5f, 14.5f);
+                          break;
+                      case "notes":
+                          p.setStyle(Paint.Style.STROKE);
+                          c.drawRoundRect(5, 3, 19, 21, 2, 2, p);
+                          line(c, 8, 8, 16, 8);
+                          line(c, 8, 12, 14, 12);
+                          break;
+                      case "keypad":
+                          for (int x = 0; x < 3; x++) {
+                              for (int y = 0; y < 3; y++) c.drawCircle(6 + x * 6, 4 + y * 6, 1.8f, p);
+                          }
+                          c.drawCircle(12, 22, 1.8f, p);
+                          break;
+                      case "speaker":
+                          Path s = new Path();
+                          s.moveTo(3, 9);
+                          s.lineTo(7, 9);
+                          s.lineTo(12, 4);
+                          s.lineTo(12, 20);
+                          s.lineTo(7, 15);
+                          s.lineTo(3, 15);
+                          s.close();
+                          c.drawPath(s, p);
+                          p.setStyle(Paint.Style.STROKE);
+                          c.drawArc(9, 7, 19, 17, -55, 110, false, p);
+                          c.drawArc(7, 3, 22, 21, -55, 110, false, p);
+                          break;
+                      case "clock":
+                          p.setStyle(Paint.Style.STROKE);
+                          c.drawCircle(12, 13, 8, p);
+                          line(c, 12, 9, 12, 13);
+                          line(c, 12, 13, 15, 15);
+                          line(c, 3, 6, 7, 3);
+                          line(c, 17, 3, 21, 6);
+                          break;
+                      case "chat":
+                          c.drawRoundRect(3, 4, 21, 17, 2, 2, p);
+                          line(c, 6, 17, 4, 21);
+                          break;
+                  }
+                  c.restore();
+              }
+
+              private void line(Canvas c, float a, float b, float x, float y) {
+                  Paint.Style old = p.getStyle();
+                  p.setStyle(Paint.Style.STROKE);
+                  c.drawLine(a, b, x, y, p);
+                  p.setStyle(old);
+              }
+
+              private void handset(Canvas c) {
+                  Path a = new Path();
+                  a.moveTo(7, 3);
+                  a.lineTo(10, 8);
+                  a.lineTo(8, 10);
+                  a.cubicTo(9.5f, 13, 11, 14.5f, 14, 16);
+                  a.lineTo(16, 14);
+                  a.lineTo(21, 17);
+                  a.cubicTo(20.5f, 21, 18, 21.5f, 15, 21);
+                  a.cubicTo(9, 19, 5, 15, 3, 9);
+                  a.cubicTo(2.5f, 6, 3, 4, 7, 3);
+                  a.close();
+                  c.drawPath(a, p);
+              }
+          }
+          EOF
+
+          cat > $J/MainActivity.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.Activity;
+          import android.content.*;
+          import android.content.pm.*;
+          import android.graphics.*;
+          import android.graphics.drawable.Icon;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.Settings;
+          import android.widget.*;
+          import org.json.*;
+          import java.io.InputStream;
+
+          public class MainActivity extends Activity {
+              private EditText shortName;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  Ui.theme(this);
+                  super.onCreate(b);
+                  if (b == null && Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
                   }
               }
 
-              private TextView label(String s) {
-                  TextView t = new TextView(this);
-                  t.setText(s);
-                  t.setTextSize(16);
-                  box.addView(t);
-                  return t;
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  draw();
+                  if (Store.sp(this).getBoolean("power", false)) {
+                      startForegroundService(new Intent(this, CallService.class));
+                  }
               }
 
-              private EditText field(String value, int type) {
-                  EditText e = new EditText(this);
-                  e.setInputType(type);
-                  e.setText(value);
-                  box.addView(e);
-                  return e;
+              private String t(String hi, String en) { return Store.t(this, hi, en); }
+
+              private void draw() {
+                  SharedPreferences sp = Store.sp(this);
+                  LinearLayout root = Ui.page(this);
+                  root.addView(Ui.title(this, getApplicationInfo().loadLabel(getPackageManager()).toString()));
+
+                  LinearLayout top = Ui.card(this, root);
+                  Switch power = Ui.toggle(this, top,
+                          t("Power button 2 बार से चालू", "Start with power button x2"),
+                          sp.getBoolean("power", false));
+                  power.setOnCheckedChangeListener((v, on) -> {
+                      sp.edit().putBoolean("power", on).apply();
+                      Intent i = new Intent(this, CallService.class);
+                      if (on) startForegroundService(i);
+                      else stopService(i);
+                  });
+
+                  JSONArray list = Store.all(this);
+                  int powerId = sp.getInt("powerId", 0);
+                  for (int n = 0; n < list.length(); n++) {
+                      JSONObject o = list.optJSONObject(n);
+                      int id = o.optInt("id");
+                      LinearLayout c = Ui.card(this, root);
+                      c.addView(Ui.text(this, o.optString("name") + (id == powerId ? "  ⚡" : ""), 20));
+                      c.addView(Ui.small(this, Store.actionName(this, o.optInt("action"))
+                              + "  •  " + o.optString("number")));
+                      if (o.optBoolean("sched")) {
+                          c.addView(Ui.small(this, "⏰ " + Store.clock(o)
+                                  + (o.optBoolean("daily") ? t("  रोज़", "  daily") : "")));
+                      }
+                      Ui.button(this, c, t("बदलें", "Edit"), v -> startActivity(
+                              new Intent(this, EditActivity.class).putExtra("id", id)));
+                      Ui.button(this, c, t("अभी Test करें", "Test now"), v -> {
+                          startForegroundService(new Intent(this, CallService.class)
+                                  .setAction("TEST").putExtra("id", id));
+                          toast(t("तय देरी के बाद चलेगा", "Runs after the set delay"));
+                      });
+                      if (id != powerId) {
+                          Ui.button(this, c, t("⚡ Power button पर यही चले", "⚡ Use for power button"), v -> {
+                              sp.edit().putInt("powerId", id).apply();
+                              draw();
+                          });
+                      }
+                  }
+                  Ui.button(this, root, t("➕ नया जोड़ें", "➕ Add new"),
+                          v -> startActivity(new Intent(this, EditActivity.class)));
+
+                  LinearLayout look = Ui.card(this, root);
+                  look.addView(Ui.text(this, t("दिखावट और भाषा", "Appearance and language"), 18));
+                  Switch dark = Ui.toggle(this, look, "Dark mode", Store.dark(this));
+                  dark.setOnCheckedChangeListener((v, on) -> {
+                      sp.edit().putBoolean("dark", on).apply();
+                      recreate();
+                  });
+                  Switch hi = Ui.toggle(this, look, "हिन्दी / Hindi", Store.hindi(this));
+                  hi.setOnCheckedChangeListener((v, on) -> {
+                      sp.edit().putBoolean("hindi", on).apply();
+                      recreate();
+                  });
+
+                  LinearLayout sc = Ui.card(this, root);
+                  sc.addView(Ui.text(this, t("Home screen पर अपना नाम और logo",
+                          "Your own name and logo on home screen"), 18));
+                  shortName = Ui.field(this, sc, t("नाम", "Name"), sp.getString("shortName", "Notes"));
+                  Ui.button(this, sc, t("Photo चुनकर shortcut बनाएँ", "Pick photo and add shortcut"), v -> {
+                      sp.edit().putString("shortName", shortName.getText().toString()).apply();
+                      Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                      i.setType("image/*");
+                      startActivityForResult(i, 7);
+                  });
+
+                  LinearLayout perm = Ui.card(this, root);
+                  perm.addView(Ui.text(this, t("Permissions (एक बार दें)", "Permissions (allow once)"), 18));
+                  Ui.button(this, perm, t("1. Camera और Mic", "1. Camera and Mic"), v -> requestPermissions(
+                          new String[]{"android.permission.CAMERA", "android.permission.RECORD_AUDIO"}, 2));
+                  Ui.button(this, perm, t("2. ऊपर दिखने की permission", "2. Display over apps"),
+                          v -> open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                  Ui.button(this, perm, t("3. Battery restriction हटाएँ", "3. Ignore battery limits"),
+                          v -> open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
+                  Ui.button(this, perm, t("4. App settings (Autostart / Lock screen)",
+                          "4. App settings (Autostart / Lock screen)"),
+                          v -> open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
               }
 
-              private void button(String s, View.OnClickListener l) {
-                  Button b = new Button(this);
-                  b.setText(s);
-                  b.setAllCaps(false);
-                  b.setOnClickListener(l);
-                  box.addView(b);
+              private void open(String action) {
+                  try {
+                      startActivity(new Intent(action, Uri.parse("package:" + getPackageName())));
+                  } catch (Exception e) {
+                      toast(t("Phone settings से दें", "Allow it from phone settings"));
+                  }
               }
 
-              private void open(Intent i) {
-                  try { startActivity(i); }
-                  catch (Exception e) { toast("Phone settings से manually दें"); }
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req != 7 || res != RESULT_OK || data == null || data.getData() == null) return;
+                  try {
+                      BitmapFactory.Options o = new BitmapFactory.Options();
+                      o.inJustDecodeBounds = true;
+                      try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                          BitmapFactory.decodeStream(in, null, o);
+                      }
+                      o.inSampleSize = Math.max(1, Math.min(o.outWidth, o.outHeight) / 432);
+                      o.inJustDecodeBounds = false;
+                      Bitmap src;
+                      try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                          src = BitmapFactory.decodeStream(in, null, o);
+                      }
+                      int side = Math.min(src.getWidth(), src.getHeight());
+                      Bitmap square = Bitmap.createBitmap(src, (src.getWidth() - side) / 2,
+                              (src.getHeight() - side) / 2, side, side);
+                      Bitmap icon = Bitmap.createScaledBitmap(square, 432, 432, true);
+                      String name = Store.sp(this).getString("shortName", "Notes");
+                      if (name.trim().isEmpty()) name = "Notes";
+                      ShortcutInfo info = new ShortcutInfo.Builder(this, "s" + System.currentTimeMillis())
+                              .setShortLabel(name)
+                              .setIcon(Icon.createWithAdaptiveBitmap(icon))
+                              .setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_VIEW))
+                              .build();
+                      getSystemService(ShortcutManager.class).requestPinShortcut(info, null);
+                  } catch (Exception e) {
+                      toast("Error: " + e.getMessage());
+                  }
               }
 
               private void toast(String s) {
                   Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+              }
+          }
+          EOF
+
+          cat > $J/MessageActivity.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.*;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.text.format.DateFormat;
+          import android.widget.*;
+          import org.json.JSONObject;
+          import java.util.Date;
+
+          public class MessageActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle b) {
+                  Ui.theme(this);
+                  super.onCreate(b);
+                  setShowWhenLocked(true);
+                  setTurnScreenOn(true);
+                  getSystemService(NotificationManager.class).cancel(2);
+                  JSONObject o = Store.get(this, CallService.current);
+                  if (o == null) { finish(); return; }
+
+                  LinearLayout root = Ui.page(this);
+                  root.addView(Ui.title(this, o.optString("name")));
+                  root.addView(Ui.small(this, o.optString("number")));
+                  LinearLayout card = Ui.card(this, root);
+                  card.addView(Ui.text(this, o.optString("msg"), 18));
+                  card.addView(Ui.small(this, DateFormat.getTimeFormat(this).format(new Date())));
+                  Ui.button(this, root, Store.t(this, "बन्द करें", "Close"), v -> finish());
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (isFinishing()) {
+                      startService(new Intent(this, CallService.class).setAction("MSG_CLOSED"));
+                  }
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+          cat > $J/Store.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.*;
+          import android.content.*;
+          import org.json.*;
+          import java.util.*;
+
+          // सारा data और alarm यहीं से
+          class Store {
+              static final int CALL = 0, MESSAGE = 1, CAMERA = 2, VIDEO = 3, VOICE = 4;
+
+              static SharedPreferences sp(Context c) { return c.getSharedPreferences("v2", 0); }
+
+              static boolean hindi(Context c) { return sp(c).getBoolean("hindi", true); }
+              static boolean dark(Context c) { return sp(c).getBoolean("dark", true); }
+              static String t(Context c, String hi, String en) { return hindi(c) ? hi : en; }
+
+              static String actionName(Context c, int a) {
+                  String[] hi = {"कॉल", "मैसेज", "कैमरा", "वीडियो रिकॉर्डिंग", "वॉइस रिकॉर्डिंग"};
+                  String[] en = {"Call", "Message", "Camera", "Video recording", "Voice recording"};
+                  return (hindi(c) ? hi : en)[a];
+              }
+
+              static JSONArray all(Context c) {
+                  try { return new JSONArray(sp(c).getString("list", "[]")); }
+                  catch (JSONException e) { return new JSONArray(); }
+              }
+
+              static JSONObject get(Context c, int id) {
+                  JSONArray a = all(c);
+                  for (int i = 0; i < a.length(); i++) {
+                      JSONObject o = a.optJSONObject(i);
+                      if (o != null && o.optInt("id") == id) return o;
+                  }
+                  return null;
+              }
+
+              static void put(Context c, JSONObject item) {
+                  JSONArray a = all(c), out = new JSONArray();
+                  boolean found = false;
+                  for (int i = 0; i < a.length(); i++) {
+                      JSONObject o = a.optJSONObject(i);
+                      if (o.optInt("id") == item.optInt("id")) { out.put(item); found = true; }
+                      else out.put(o);
+                  }
+                  if (!found) out.put(item);
+                  sp(c).edit().putString("list", out.toString()).apply();
+              }
+
+              static void delete(Context c, int id) {
+                  cancel(c, id, 1);
+                  cancel(c, id, 2);
+                  JSONArray a = all(c), out = new JSONArray();
+                  for (int i = 0; i < a.length(); i++) {
+                      if (a.optJSONObject(i).optInt("id") != id) out.put(a.optJSONObject(i));
+                  }
+                  sp(c).edit().putString("list", out.toString()).apply();
+              }
+
+              static int newId(Context c) {
+                  int id = sp(c).getInt("nextId", 1);
+                  sp(c).edit().putInt("nextId", id + 1).apply();
+                  return id;
+              }
+
+              static long millis(JSONObject o, String prefix) {
+                  return (o.optInt(prefix + "H") * 3600L + o.optInt(prefix + "M") * 60L
+                          + o.optInt(prefix + "S")) * 1000L;
+              }
+
+              // kind: 1 = तय समय, 2 = देर से / वापस
+              static PendingIntent pending(Context c, int id, int kind) {
+                  Intent i = new Intent(c, AlarmReceiver.class).putExtra("id", id).putExtra("kind", kind);
+                  return PendingIntent.getBroadcast(c, id * 10 + kind, i,
+                          PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+              }
+
+              static void alarm(Context c, int id, int kind, long at) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  PendingIntent show = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class),
+                          PendingIntent.FLAG_IMMUTABLE);
+                  try {
+                      am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pending(c, id, kind));
+                  } catch (SecurityException e) {
+                      am.set(AlarmManager.RTC_WAKEUP, at, pending(c, id, kind));
+                  }
+              }
+
+              static void cancel(Context c, int id, int kind) {
+                  ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(pending(c, id, kind));
+              }
+
+              static long nextTime(JSONObject o) {
+                  Calendar k = Calendar.getInstance();
+                  k.set(Calendar.HOUR_OF_DAY, o.optInt("atH"));
+                  k.set(Calendar.MINUTE, o.optInt("atM"));
+                  k.set(Calendar.SECOND, o.optInt("atS"));
+                  k.set(Calendar.MILLISECOND, 0);
+                  if (k.getTimeInMillis() <= System.currentTimeMillis() + 500) k.add(Calendar.DATE, 1);
+                  return k.getTimeInMillis();
+              }
+
+              static void schedule(Context c, JSONObject o) {
+                  cancel(c, o.optInt("id"), 1);
+                  if (o.optBoolean("sched")) alarm(c, o.optInt("id"), 1, nextTime(o));
+              }
+
+              static String clock(JSONObject o) {
+                  int h = o.optInt("atH");
+                  return String.format(Locale.US, "%02d:%02d:%02d %s", h % 12 == 0 ? 12 : h % 12,
+                          o.optInt("atM"), o.optInt("atS"), h < 12 ? "AM" : "PM");
+              }
+          }
+          EOF
+
+          cat > $J/Ui.java <<'EOF'
+          package com.example.fakecall;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.*;
+          import android.widget.*;
+
+          // Dark / Light वाला design
+          class Ui {
+              static final int ACCENT = Color.rgb(79, 110, 247);
+
+              static void theme(Activity a) {
+                  a.setTheme(Store.dark(a) ? android.R.style.Theme_Material_NoActionBar
+                          : android.R.style.Theme_Material_Light_NoActionBar);
+              }
+
+              static int bg(Activity a) {
+                  return Store.dark(a) ? Color.rgb(14, 17, 28) : Color.rgb(241, 243, 250);
+              }
+
+              static int fg(Activity a) {
+                  return Store.dark(a) ? Color.WHITE : Color.rgb(22, 26, 40);
+              }
+
+              static int dp(Activity a, int v) {
+                  return (int) (v * a.getResources().getDisplayMetrics().density);
+              }
+
+              static LinearLayout page(Activity a) {
+                  ScrollView s = new ScrollView(a);
+                  s.setFillViewport(true);
+                  s.setBackgroundColor(bg(a));
+                  LinearLayout l = new LinearLayout(a);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(dp(a, 16), dp(a, 20), dp(a, 16), dp(a, 32));
+                  s.addView(l);
+                  a.setContentView(s);
+                  a.getWindow().setStatusBarColor(bg(a));
+                  if (!Store.dark(a)) {
+                      a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                  }
+                  return l;
+              }
+
+              static TextView text(Activity a, String s, int size) {
+                  TextView t = new TextView(a);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(fg(a));
+                  t.setPadding(0, dp(a, 3), 0, dp(a, 3));
+                  return t;
+              }
+
+              static TextView title(Activity a, String s) {
+                  TextView t = text(a, s, 26);
+                  t.setTypeface(Typeface.DEFAULT_BOLD);
+                  return t;
+              }
+
+              static TextView small(Activity a, String s) {
+                  TextView t = text(a, s, 13);
+                  t.setAlpha(0.65f);
+                  return t;
+              }
+
+              static LinearLayout card(Activity a, LinearLayout parent) {
+                  LinearLayout c = new LinearLayout(a);
+                  c.setOrientation(LinearLayout.VERTICAL);
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(Store.dark(a) ? Color.rgb(28, 33, 50) : Color.WHITE);
+                  d.setCornerRadius(dp(a, 18));
+                  c.setBackground(d);
+                  c.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 14));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                  p.setMargins(0, dp(a, 8), 0, dp(a, 8));
+                  parent.addView(c, p);
+                  return c;
+              }
+
+              static Button button(Activity a, LinearLayout parent, String s, View.OnClickListener l) {
+                  Button b = new Button(a);
+                  b.setText(s);
+                  b.setAllCaps(false);
+                  b.setTextColor(Color.WHITE);
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(ACCENT);
+                  d.setCornerRadius(dp(a, 24));
+                  b.setBackground(d);
+                  b.setOnClickListener(l);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(a, 48));
+                  p.setMargins(0, dp(a, 6), 0, dp(a, 6));
+                  parent.addView(b, p);
+                  return b;
+              }
+
+              static Switch toggle(Activity a, LinearLayout parent, String s, boolean on) {
+                  Switch w = new Switch(a);
+                  w.setText(s);
+                  w.setTextColor(fg(a));
+                  w.setTextSize(16);
+                  w.setChecked(on);
+                  w.setPadding(0, dp(a, 8), 0, dp(a, 8));
+                  parent.addView(w);
+                  return w;
+              }
+
+              static EditText field(Activity a, LinearLayout parent, String label, String value) {
+                  parent.addView(small(a, label));
+                  EditText e = new EditText(a);
+                  e.setText(value);
+                  e.setTextColor(fg(a));
+                  parent.addView(e);
+                  return e;
+              }
+
+              static NumberPicker wheel(Activity a, LinearLayout row, String label,
+                                        int min, int max, int value) {
+                  LinearLayout col = new LinearLayout(a);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setGravity(Gravity.CENTER_HORIZONTAL);
+                  NumberPicker n = new NumberPicker(a);
+                  n.setMinValue(min);
+                  n.setMaxValue(max);
+                  n.setValue(value);
+                  n.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                  col.addView(small(a, label));
+                  col.addView(n);
+                  row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+                  return n;
+              }
+
+              // घंटे, मिनट, सेकंड के पहिये
+              static NumberPicker[] duration(Activity a, LinearLayout parent, int h, int m, int s) {
+                  LinearLayout row = new LinearLayout(a);
+                  parent.addView(row);
+                  return new NumberPicker[]{
+                          wheel(a, row, Store.t(a, "घंटे", "Hours"), 0, 23, h),
+                          wheel(a, row, Store.t(a, "मिनट", "Min"), 0, 59, m),
+                          wheel(a, row, Store.t(a, "सेकंड", "Sec"), 0, 59, s)};
               }
           }
           EOF
